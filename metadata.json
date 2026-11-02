@@ -1,0 +1,9 @@
+{
+  "name": "SWI Accessibility Bridge",
+  "description": "Structured Workflow Intelligence (SWI) governed real-time sign language communication bridge between Deaf citizens and public servants in Botswana public institutions.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
