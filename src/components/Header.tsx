@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   ShieldAlert,
   Video,
@@ -11,8 +10,12 @@ import {
   FlaskConical,
   Sparkles,
   BookOpen,
+  LogIn,
+  LogOut,
+  UserCheck,
 } from 'lucide-react';
 import { CameraStatus, MicStatus, TranslationState } from '../types/swi';
+import { useAuth } from '../context/AuthContext';
 
 interface HeaderProps {
   cameraStatus: CameraStatus;
@@ -57,6 +60,8 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const { user, signIn, signOutUser, loading } = useAuth();
+
   return (
     <header className="border-b border-slate-800 bg-slate-950/95 backdrop-blur-md sticky top-0 z-40 text-slate-100">
       <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -82,8 +87,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Live System State Indicators */}
-        <div className="flex items-center gap-2">
+        {/* Live System State Indicators & Officer Auth */}
+        <div className="flex items-center flex-wrap gap-2">
           {getCameraBadge()}
           {getMicBadge()}
           {currentTranslationState && (
@@ -92,6 +97,41 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{currentTranslationState}</span>
             </div>
           )}
+
+          {/* Officer Auth Section */}
+          {user ? (
+            <div className="flex items-center gap-2 px-2.5 py-1 bg-slate-900 border border-slate-700 rounded-md text-xs">
+              {user.photoURL ? (
+                <img src={user.photoURL} alt={user.displayName || 'Officer'} className="w-5 h-5 rounded-full" />
+              ) : (
+                <UserCheck className="w-4 h-4 text-emerald-400" />
+              )}
+              <div className="hidden sm:flex flex-col text-left">
+                <span className="text-[11px] font-semibold text-slate-200 leading-tight">
+                  {user.displayName || user.email?.split('@')[0]}
+                </span>
+                <span className="text-[9px] text-cyan-400 font-mono">Officer Verified</span>
+              </div>
+              <button
+                onClick={signOutUser}
+                title="Sign out"
+                className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer transition-colors ml-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={signIn}
+              disabled={loading}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 border border-slate-600 rounded-md text-xs font-medium cursor-pointer transition-colors"
+              title="Sign in with Google to authenticate as a verified Public Servant"
+            >
+              <LogIn className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Officer Sign In</span>
+            </button>
+          )}
+
           <button
             onClick={onEmergencyEscalate}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-md text-xs font-semibold shadow-md transition-all cursor-pointer"

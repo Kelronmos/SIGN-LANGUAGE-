@@ -124,6 +124,7 @@ export const AuditTrailModal: React.FC<AuditTrailModalProps> = ({ onClose }) => 
             <option value="USER_DISPUTED">USER_DISPUTED</option>
             <option value="ACTION_GATE_EVALUATED">ACTION_GATE_EVALUATED</option>
             <option value="INTERPRETER_ESCALATED">INTERPRETER_ESCALATED</option>
+            <option value="TRANSCRIPT_EXPORTED">TRANSCRIPT_EXPORTED</option>
           </select>
         </div>
       </div>

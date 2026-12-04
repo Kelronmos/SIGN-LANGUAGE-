@@ -22,13 +22,21 @@ import {
   TranslationCandidate,
   ConversationMessage,
   InterpreterEscalation,
+  ConsequentialActionRequest,
 } from './types/swi';
 import { MediaController } from './services/mediaService';
 import { speechService } from './services/speechService';
 import { swiEngine } from './services/swiEngine';
 import { sessionSyncService, ScreenRole } from './services/sessionSyncService';
+import { exportConversationToCsv, exportConversationToPdf } from './services/exportService';
 import { COMMON_PHRASES, SUPPORTED_SIGN_LANGUAGES } from './data/botswanaPublicService';
-import { MessageSquare, Users, ShieldAlert, Sparkles, CheckCircle2 } from 'lucide-react';
+import {
+  MessageSquare,
+  Users,
+  FileDown,
+  FileText,
+  CheckCircle2,
+} from 'lucide-react';
 
 export default function App() {
   // Read initial role from URL query param if present (e.g. ?role=CITIZEN_SCREEN for popped-out 2nd monitor)
@@ -74,6 +82,8 @@ export default function App() {
   const [isAnalyzingFrame, setIsAnalyzingFrame] = useState<boolean>(false);
 
   const [conversationHistory, setConversationHistory] = useState<ConversationMessage[]>([]);
+  const [executedActions, setExecutedActions] = useState<ConsequentialActionRequest[]>([]);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showActionGateModal, setShowActionGateModal] = useState<boolean>(false);
   const [activeEscalation, setActiveEscalation] = useState<InterpreterEscalation | null>(null);
 
@@ -327,8 +337,15 @@ export default function App() {
     if (!activeCandidate || activeCandidate.candidateId !== candidateId) return;
 
     try {
+      const validated =
+        activeCandidate.state === 'CANDIDATE_GENERATED'
+          ? swiEngine.transitionCandidate(activeCandidate, 'VALIDATED', {
+              reason: 'TECHNICAL_SCHEMA_VALIDATED',
+            })
+          : activeCandidate;
+
       const confirmed = swiEngine.transitionCandidate(
-        activeCandidate,
+        validated,
         'USER_CONFIRMED',
         { reason: 'EXPLICIT_CITIZEN_CONFIRMATION' }
       );
@@ -373,8 +390,15 @@ export default function App() {
     if (!activeCandidate || activeCandidate.candidateId !== candidateId) return;
 
     try {
+      const validated =
+        activeCandidate.state === 'CANDIDATE_GENERATED'
+          ? swiEngine.transitionCandidate(activeCandidate, 'VALIDATED', {
+              reason: 'TECHNICAL_SCHEMA_VALIDATED',
+            })
+          : activeCandidate;
+
       const corrected = swiEngine.transitionCandidate(
-        activeCandidate,
+        validated,
         'USER_CONFIRMED',
         {
           reason: 'EXPLICIT_CITIZEN_CONFIRMATION (WITH_CORRECTION)',
@@ -440,6 +464,63 @@ export default function App() {
 
   const handleStopSpeech = () => {
     speechService.stopSpeaking();
+  };
+
+  const getSelectedSignLanguageName = () =>
+    SUPPORTED_SIGN_LANGUAGES.find((l) => l.id === selectedSignLanguageId)?.name ||
+    'Botswana Sign Language';
+
+  const showTemporaryExportNotice = (message: string) => {
+    setExportNotice(message);
+    setTimeout(() => {
+      setExportNotice((prev) => (prev === message ? null : prev));
+    }, 4000);
+  };
+
+  const handleExportCsv = () => {
+    const filename = exportConversationToCsv({
+      sessionId,
+      messages: conversationHistory,
+      executedActions,
+      signLanguageName: getSelectedSignLanguageName(),
+      activeEscalation,
+    });
+    swiEngine.recordAuditEvent({
+      sessionId,
+      eventType: 'TRANSCRIPT_EXPORTED',
+      component: 'TRANSACTION_EXPORTER',
+      details: {
+        format: 'CSV',
+        filename,
+        messageCount: conversationHistory.length,
+        actionCount: executedActions.length,
+        exportedFromRole: currentRole,
+      },
+    });
+    showTemporaryExportNotice('CSV record downloaded');
+  };
+
+  const handleExportPdf = () => {
+    const filename = exportConversationToPdf({
+      sessionId,
+      messages: conversationHistory,
+      executedActions,
+      signLanguageName: getSelectedSignLanguageName(),
+      activeEscalation,
+    });
+    swiEngine.recordAuditEvent({
+      sessionId,
+      eventType: 'TRANSCRIPT_EXPORTED',
+      component: 'TRANSACTION_EXPORTER',
+      details: {
+        format: 'PDF',
+        filename,
+        messageCount: conversationHistory.length,
+        actionCount: executedActions.length,
+        exportedFromRole: currentRole,
+      },
+    });
+    showTemporaryExportNotice('PDF receipt downloaded');
   };
 
   return (
@@ -581,14 +662,62 @@ export default function App() {
 
             {/* Live Shared Conversation Transcript */}
             <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                <h3 className="text-xs font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider">
-                  <MessageSquare className="w-4 h-4 text-cyan-400" />
-                  Official Live Conversation Transcript (Two-Way Channel)
-                </h3>
-                <span className="text-[11px] font-mono text-slate-500">
-                  {conversationHistory.length} verified records
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider">
+                    <MessageSquare className="w-4 h-4 text-cyan-400" />
+                    Official Live Conversation Transcript (Two-Way Channel)
+                  </h3>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    ({conversationHistory.length} verified records{executedActions.length > 0 ? `, ${executedActions.length} authorized actions` : ''})
+                  </span>
+                </div>
+
+                {/* Citizen Transaction Record Export Controls */}
+                <div className="flex items-center flex-wrap gap-2">
+                  {exportNotice && (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="flex items-center gap-1 text-[11px] font-medium text-emerald-300 bg-emerald-950/70 border border-emerald-700/60 px-2.5 py-1 rounded-md"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      {exportNotice}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    disabled={conversationHistory.length === 0 && executedActions.length === 0}
+                    aria-label="Export conversation history as CSV file"
+                    title={
+                      conversationHistory.length === 0 && executedActions.length === 0
+                        ? 'Confirm or send at least one message to export your transaction record'
+                        : 'Download conversation history as a CSV spreadsheet'
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 disabled:opacity-40 disabled:cursor-not-allowed text-slate-100 border border-slate-600 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5 text-cyan-400" />
+                    Export CSV
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    disabled={conversationHistory.length === 0 && executedActions.length === 0}
+                    aria-label="Export conversation history as PDF receipt"
+                    title={
+                      conversationHistory.length === 0 && executedActions.length === 0
+                        ? 'Confirm or send at least one message to export your transaction record'
+                        : 'Download official PDF transaction receipt for your records'
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 active:bg-cyan-800 disabled:opacity-40 disabled:cursor-not-allowed text-white border border-cyan-500/40 rounded-lg text-xs font-semibold shadow transition-colors cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-cyan-100" />
+                    Export PDF Receipt
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -672,7 +801,8 @@ export default function App() {
           sessionId={sessionId}
           activeCandidate={activeCandidate}
           onClose={() => setShowActionGateModal(false)}
-          onActionPermitted={() => {
+          onActionPermitted={(action) => {
+            setExecutedActions((prev) => [...prev, action]);
             setShowActionGateModal(false);
           }}
         />

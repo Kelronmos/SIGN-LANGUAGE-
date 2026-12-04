@@ -4,6 +4,14 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { requireAuth, optionalAuth, AuthRequest } from './src/middleware/auth.ts';
+import {
+  getOrCreateUser,
+  upsertSessionRecord,
+  saveAuditEventRecord,
+  saveConsequentialActionRecord,
+  getRecentAuditEvents,
+} from './src/db/users.ts';
 
 dotenv.config();
 
@@ -361,8 +369,28 @@ app.post('/api/swi/synthesize-speech', async (req: Request, res: Response) => {
 // In-memory session store for cross-device two-screen synchronization
 const activeSessions = new Map<string, any>();
 
-app.post('/api/swi/sessions/sync', (req: Request, res: Response) => {
-  const { sessionId } = req.body;
+// User Authentication Sync endpoint (Cloud SQL persistence)
+app.post('/api/auth/sync', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = req.user?.uid;
+    const email = req.user?.email || '';
+    const { displayName, role = 'OFFICER' } = req.body;
+
+    if (!uid) {
+      return res.status(401).json({ error: 'Missing UID in decoded token' });
+    }
+
+    const userRecord = await getOrCreateUser(uid, email, displayName, role);
+    return res.json({ status: 'USER_SYNCED', user: userRecord });
+  } catch (error: any) {
+    console.error('Failed to sync user to Cloud SQL:', error);
+    return res.status(500).json({ error: 'Failed to sync user profile' });
+  }
+});
+
+// Two-Screen Session Synchronization (In-memory + Cloud SQL persistence)
+app.post('/api/swi/sessions/sync', optionalAuth, async (req: AuthRequest, res: Response) => {
+  const { sessionId, pairingCode, status, selectedSignLanguage, officerTranscript, activeCandidate } = req.body;
   if (!sessionId) {
     return res.status(400).json({ error: 'sessionId required' });
   }
@@ -371,6 +399,20 @@ app.post('/api/swi/sessions/sync', (req: Request, res: Response) => {
     ...req.body,
     serverTimestamp: new Date().toISOString(),
   });
+
+  // Asynchronously persist to Cloud SQL
+  try {
+    await upsertSessionRecord({
+      id: sessionId,
+      pairingCode: pairingCode || 'BW-0000',
+      status: status || 'ACTIVE',
+      selectedSignLanguage,
+      officerTranscript,
+      activeCandidate: activeCandidate ? JSON.stringify(activeCandidate) : undefined,
+    });
+  } catch (err) {
+    console.warn('Could not persist session to Cloud SQL (fallback to in-memory):', err);
+  }
 
   return res.json({ status: 'SYNCED', sessionId });
 });
@@ -381,6 +423,71 @@ app.get('/api/swi/sessions/:id', (req: Request, res: Response) => {
     return res.status(404).json({ error: 'Session not found' });
   }
   return res.json(session);
+});
+
+// Persistent Audit Event Logging (Cloud SQL)
+app.post('/api/swi/audit-events', optionalAuth, async (req: AuthRequest, res: Response) => {
+  const { eventId, sessionId, eventType, component, fromState, toState, details, previousHash, hash } = req.body;
+  if (!eventId || !sessionId || !eventType || !previousHash || !hash) {
+    return res.status(400).json({ error: 'Incomplete audit event payload' });
+  }
+
+  try {
+    const savedEvent = await saveAuditEventRecord({
+      id: eventId,
+      sessionId,
+      eventType,
+      component: component || 'SWI_CORE',
+      fromState,
+      toState,
+      details: details ? JSON.stringify(details) : undefined,
+      previousHash,
+      hash,
+    });
+    return res.json({ status: 'AUDIT_RECORDED', event: savedEvent });
+  } catch (error: any) {
+    console.error('Failed to save audit event to Cloud SQL:', error);
+    return res.status(500).json({ error: 'Failed to record audit event' });
+  }
+});
+
+// Fetch Audit Events (Cloud SQL)
+app.get('/api/swi/audit-events', async (req: Request, res: Response) => {
+  try {
+    const sessionId = req.query.sessionId as string | undefined;
+    const events = await getRecentAuditEvents(sessionId);
+    return res.json(events);
+  } catch (error: any) {
+    console.error('Failed to fetch audit events from Cloud SQL:', error);
+    return res.status(500).json({ error: 'Failed to query audit trail' });
+  }
+});
+
+// Consequential Administrative Action Recording (Cloud SQL)
+app.post('/api/swi/consequential-actions', optionalAuth, async (req: AuthRequest, res: Response) => {
+  const { id, sessionId, actionType, citizenName, nationalIdNumber, description, status, evidenceSufficiencyScore, swiRuleMatched } = req.body;
+  if (!id || !sessionId || !actionType || !citizenName) {
+    return res.status(400).json({ error: 'Incomplete action payload' });
+  }
+
+  try {
+    const savedAction = await saveConsequentialActionRecord({
+      id,
+      sessionId,
+      actionType,
+      citizenName,
+      nationalIdNumber,
+      description,
+      status: status || 'PENDING_EVALUATION',
+      evidenceSufficiencyScore,
+      swiRuleMatched,
+      officerUid: req.user?.uid,
+    });
+    return res.json({ status: 'ACTION_RECORDED', action: savedAction });
+  } catch (error: any) {
+    console.error('Failed to save consequential action to Cloud SQL:', error);
+    return res.status(500).json({ error: 'Failed to record administrative action' });
+  }
 });
 
 async function startServer() {

@@ -17,6 +17,7 @@ import {
   SwiGovernanceState,
 } from '../types/swi';
 import { swiEngine } from '../services/swiEngine';
+import { useAuth } from '../context/AuthContext';
 
 interface ActionGateModalProps {
   sessionId: string;
@@ -36,6 +37,7 @@ export const ActionGateModal: React.FC<ActionGateModalProps> = ({
   );
   const [citizenName, setCitizenName] = useState('Kagiso Moloi (Citizen)');
   const [omangNumber, setOmangNumber] = useState('348219012');
+  const { user, token } = useAuth();
   const [officerAuthorized, setOfficerAuthorized] = useState(true);
   const [officerPin, setOfficerPin] = useState('BW-GOV-9041');
   const [evaluationResult, setEvaluationResult] = useState<{
@@ -46,7 +48,7 @@ export const ActionGateModal: React.FC<ActionGateModalProps> = ({
     evidenceSufficiencyScore: number;
   } | null>(null);
 
-  const handleEvaluateGate = () => {
+  const handleEvaluateGate = async () => {
     const isHighStakes =
       actionType === 'POLICE_AFFIDAVIT_CERTIFICATION' ||
       actionType === 'COURT_TESTIMONY_RECORDING' ||
@@ -74,7 +76,7 @@ export const ActionGateModal: React.FC<ActionGateModalProps> = ({
     setEvaluationResult(result);
 
     if (result.permitted) {
-      onActionPermitted({
+      const permittedAction: ConsequentialActionRequest = {
         ...request,
         status: 'AUTHORIZED_AND_EXECUTED',
         governanceEvaluation: {
@@ -84,7 +86,32 @@ export const ActionGateModal: React.FC<ActionGateModalProps> = ({
           swiRuleMatched: result.swiRuleMatched,
           evaluatedAt: new Date().toISOString(),
         },
-      });
+      };
+
+      // Persist to Cloud SQL via backend endpoint
+      try {
+        await fetch('/api/swi/consequential-actions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            id: permittedAction.id,
+            sessionId: permittedAction.sessionId,
+            actionType: permittedAction.actionType,
+            targetEntity: permittedAction.nationalIdNumber,
+            permitted: true,
+            status: permittedAction.status,
+            governanceState: permittedAction.governanceEvaluation,
+            executedBy: user?.email || officerPin || 'PUBLIC_SERVANT',
+          }),
+        });
+      } catch (err) {
+        console.warn('Failed to persist consequential action to backend Cloud SQL:', err);
+      }
+
+      onActionPermitted(permittedAction);
     }
   };
 

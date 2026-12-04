@@ -1,0 +1,60 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile for citizens and public servants",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "role": { "type": "string", "enum": ["CITIZEN", "OFFICER", "ADMIN"], "description": "User role in the system" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp of account creation" }
+      },
+      "required": ["uid", "email"]
+    },
+    "Session": {
+      "title": "Session",
+      "description": "Communication session between Deaf citizen and public servant",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "description": "Unique session identifier" },
+        "pairingCode": { "type": "string", "description": "Display pairing code" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "TERMINATED"], "description": "Current status of session" },
+        "selectedSignLanguage": { "type": "string", "description": "Selected sign language dialect" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Session creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["sessionId", "pairingCode", "status"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Tamper-evident audit log event",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "description": "Audit event unique ID" },
+        "sessionId": { "type": "string", "description": "Associated session ID" },
+        "eventType": { "type": "string", "description": "Classification of event" },
+        "component": { "type": "string", "description": "System subsystem emitting event" },
+        "previousHash": { "type": "string", "description": "Previous block SHA256 hash" },
+        "hash": { "type": "string", "description": "Current event SHA256 hash" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["eventId", "sessionId", "eventType", "previousHash", "hash"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile collection stored by Firebase Auth UID"
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/Session" },
+      "description": "Communication sessions accessible to authorized participants"
+    },
+    "/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Append-only immutable audit trail events"
+    }
+  }
+}

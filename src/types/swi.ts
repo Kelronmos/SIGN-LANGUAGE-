@@ -144,7 +144,8 @@ export interface AuditEvent {
     | 'SPEECH_TRANSCRIBED'
     | 'TTS_SYNTHESIZED'
     | 'ACTION_GATE_EVALUATED'
-    | 'INTERPRETER_ESCALATED';
+    | 'INTERPRETER_ESCALATED'
+    | 'TRANSCRIPT_EXPORTED';
   component: string;
   modelVersion?: string;
   fromState?: string;
